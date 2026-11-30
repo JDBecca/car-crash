@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
+namespace CarCrash;
+
 public partial class ScoreboardUI : Control
 {
 	private GridContainer _grid;
@@ -22,7 +24,7 @@ public partial class ScoreboardUI : Control
 	{
 		_grid = GetNode<GridContainer>("%GridContainer");
 		SetUpScoreboard();
-		RefreshScoreboard();
+		_ = RefreshScoreboard();
 	}
 
 	private void SetUpScoreboard()
@@ -58,15 +60,16 @@ public partial class ScoreboardUI : Control
 
 	public async Task RefreshScoreboard()
 	{
-		List<MySqlManager.ScoreboardEntry> scoreboard = await MySqlManager.GetScoreboard(_maxRows);
+		List<ScoreboardEntry> entries = await AppServices.Scores.GetScoreboardAsync(_maxRows);
 
-		if (scoreboard is null) { return; }
-		for (int i = 0; i < scoreboard.Count && i < _rows.Count; i++)
+		if (!IsInstanceValid(this)) { return; }
+		if (entries is null) { GD.PrintErr("ERROR Loading Scoreboard"); return; }
+		for (int i = 0; i < entries.Count && i < _rows.Count; i++)
 		{
 			_rows[i].Rank.Text = Convert.ToString(i + 1);
-			_rows[i].Username.Text = scoreboard[i].Username;
-			_rows[i].LastScore.Text = Convert.ToString(scoreboard[i].LastScore);
-			_rows[i].HighScore.Text = Convert.ToString(scoreboard[i].HighScore);
+			_rows[i].Username.Text = entries[i].Username;
+			_rows[i].LastScore.Text = Convert.ToString(entries[i].LastScore);
+			_rows[i].HighScore.Text = Convert.ToString(entries[i].HighScore);
 
 			_rows[i].Rank.RemoveThemeColorOverride("font_color");
 			_rows[i].Username.RemoveThemeColorOverride("font_color");

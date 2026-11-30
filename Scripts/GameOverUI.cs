@@ -1,10 +1,19 @@
+using System.Dynamic;
 using Godot;
+
+namespace CarCrash;
 
 public partial class GameOverUI : Control
 {
 
-	public bool GameOverWin = false;
-	public int WinnerPlayerID = 0;
+	public bool GameOverWin { get; private set; }
+	public int WinnerPlayerID { get; private set; }
+
+	public void Initialize(bool hasWon, int winnerID)
+	{
+		GameOverWin = hasWon;
+		WinnerPlayerID = winnerID;
+	}
 
 	public override void _Ready()
 	{

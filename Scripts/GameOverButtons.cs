@@ -1,17 +1,16 @@
 using Godot;
 using System;
 
+namespace CarCrash;
+
 public partial class GameOverButtons : VBoxContainer
 {
 	[Signal] public delegate void LoginRequestEventHandler(string username, string password);
 	[Signal] public delegate void ExitRequestEventHandler();
 
-	private void OnExitButtonPressed()
-	{
-		EmitSignal(SignalName.ExitRequest);
-	}
+	private void OnExitButtonPressed() => EmitSignal(SignalName.ExitRequest);
 
-	private async void OnContinueButtonPressed()
+	private void OnContinueButtonPressed()
 	{
 		string username = GetNode<LineEdit>("%UserNameInput").Text.Trim();
 		string password = GetNode<LineEdit>("%UserPasswordInput").Text;
@@ -24,8 +23,5 @@ public partial class GameOverButtons : VBoxContainer
 
 	}
 
-	public void SetLoading(bool isLoading)
-	{
-		GetNode<Button>("%ContinueButton").Disabled = isLoading;
-	}
+	public void SetLoading(bool isLoading) => GetNode<Button>("%ContinueButton").Disabled = isLoading;
 }

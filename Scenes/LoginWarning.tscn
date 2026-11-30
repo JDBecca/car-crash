@@ -1,12 +1,14 @@
 [gd_scene format=3 uid="uid://cxrjowqiaixll"]
 
 [ext_resource type="Script" uid="uid://c0epefeuxgm0n" path="res://Scripts/LoginWarningButtons.cs" id="1_nnlhx"]
+[ext_resource type="Script" uid="uid://c25re7prydnam" path="res://Scripts/LoginWarningPopup.cs" id="1_s1ghy"]
 [ext_resource type="Script" uid="uid://dqkwjl8xtexfr" path="res://Scripts/LoginWarningLabel.cs" id="1_uypa0"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_uypa0"]
 bg_color = Color(0.16470589, 0.16470589, 0.16470589, 0.89411765)
 
 [node name="LoginWarning" type="CanvasLayer" unique_id=47531410]
+script = ExtResource("1_s1ghy")
 
 [node name="Container" type="PanelContainer" parent="." unique_id=917769151]
 light_mask = 7

@@ -2,15 +2,20 @@
 
 [ext_resource type="Script" uid="uid://boolrdx80wiav" path="res://Scripts/EnemyAI.cs" id="1_wovta"]
 [ext_resource type="Texture2D" uid="uid://dh8eq38wnsr0k" path="res://Assets/Sprites/red_car_sprite.png" id="2_wovta"]
+[ext_resource type="Script" uid="uid://c17yyreehlovc" path="res://Scripts/HealthComponent.cs" id="2_xeo28"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_wovta"]
 size = Vector2(6, 9.5)
 
-[node name="Enemy" type="CharacterBody2D" unique_id=899399180]
+[node name="Enemy" type="CharacterBody2D" unique_id=899399180 node_paths=PackedStringArray("Health")]
 motion_mode = 1
 platform_on_leave = 2
 platform_floor_layers = 0
 script = ExtResource("1_wovta")
+Health = NodePath("HealthComponent")
+
+[node name="HealthComponent" type="Node" parent="." unique_id=658723786]
+script = ExtResource("2_xeo28")
 
 [node name="Sprite2D" type="Sprite2D" parent="." unique_id=239527974]
 position = Vector2(-5.684342e-14, 0)

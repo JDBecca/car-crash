@@ -143,7 +143,6 @@ rotation = -4.1363564
 [node name="HealBox2" parent="." unique_id=830810122 instance=ExtResource("4_8oijl")]
 position = Vector2(128, 64)
 
-[node name="Player" parent="." unique_id=700098577 instance=ExtResource("3_j41el")]
-position = Vector2(128, 128)
-rotation = -1.5707964
-scale = Vector2(0.9999999, 0.9999999)
+[node name="Player" parent="." unique_id=1006662170 instance=ExtResource("3_j41el")]
+position = Vector2(128, 160)
+rotation = -1.6126547

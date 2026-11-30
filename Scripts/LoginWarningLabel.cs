@@ -1,5 +1,7 @@
 using Godot;
 
+namespace CarCrash;
+
 public partial class LoginWarningLabel : VBoxContainer
 {
 	public void SetMessage(bool isUserNameTaken)

@@ -1,11 +1,16 @@
 using Godot;
 using System;
+using System.ComponentModel.Design;
+using System.Runtime.InteropServices;
 
-public partial class CarTemplate : CharacterBody2D, IDamageable
+namespace CarCrash;
+
+public partial class CarTemplate : CharacterBody2D, IRammable, IHealable
 {
-	[Signal] public delegate void CheckGameOverEventHandler(CarTemplate Caller);
-	[Signal] public delegate void HealthChangedEventHandler(int currentHealth);
-
+	[Signal] public delegate void DiedEventHandler(CarTemplate caller);
+	[Export] public HealthComponent Health { get; private set; }
+	public int CurrentHealth => Health.CurrentHealth;
+	public int MaxHealth => Health.MaxHealth;
 	[Export] protected float _minRotationAngle = 25.0f; //- Degrees
 	[Export] private float _maxRotationAngle = 70.0f;
 	[Export] protected float _enginePower = 270.0f; //- Units/s squared
@@ -16,7 +21,7 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 
 	private float _hitCooldown = 0.3f;
 	private float _hitCooldownTimer = 0.0f;
-	public bool isInHitCooldown = false;
+	public bool IsInHitCooldown => _hitCooldownTimer > 0;
 
 	protected int _minSpeedToDamage = 60;
 	[Export] protected int _maxCrashDamage = 40;
@@ -34,26 +39,38 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 	protected float _externalFriction = 0f;
 	protected float _brakingFriction = 3f;
 	protected float _airDrag = 0.0015f; //- Negative coefficient
-
-	[Export] public int MaxHealth { get; protected set; } = 100;
-	public int CurrentHealth { get; protected set; } = 100;
 	protected float _recoilMultiplier = 0.07f;
 	[Export] protected float _frontBumperHitMultiplier = 0.8f;
 	[Export] protected float _backBumperHitMultiplier = 1.6f;
 	[Export] protected float _sideHitMultiplier = 1.0f;
 	[Export] protected float _minKnockbackMultiplier = 0.3f;
+	public float MinKnockbackMultiplier => _minKnockbackMultiplier;
+	public float MaxKnockbackMultiplier => _maxKnockbackMultiplier;
 	[Export] protected float _maxKnockbackMultiplier = 1.0f;
 
 	protected float _steerInput = 0.0f;
 	protected float _throttleInput = 0.0f;
 
+	private const float _steeringResponsivenessSpeedThreshold = 120.0f; // - velocidad en que el giro es minimo
+	private const float _stopDriftVelocityThreshold = 2.5f; // - Velocidad minima en que se redondea a 0
+	private const float _overSpeedVelocityThreshold = 500.0f; // - Velocidad excesiva maxima
+	private const float _overSpeedFrictionMultiplier = 3.0f; // - Friccion en caso de velocidad excesiva
+
 	public Node2D LastAttacker { get; private set; }
 
-	public Vector2 PreCollisionVelocity { get; private set; } = Vector2.Zero;
+	public Vector2 PreCollisionVelocity { get; protected set; } = Vector2.Zero;
+
+	public ICarInputProvider inputProvider { get; set; }
 
 	public override void _Ready()
 	{
-		CurrentHealth = MaxHealth;
+		Health = GetNode<HealthComponent>("HealthComponent");
+
+		Health.Died += (_) =>
+		{
+			EmitSignal(SignalName.Died, this);
+			Die();
+		};
 
 		if (GetNode<CollisionShape2D>("CollisionShape2D").Shape is RectangleShape2D carShape)
 		{
@@ -62,7 +79,7 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 		}
 	}
 
-	public void ResetHitCooldown() { _hitCooldownTimer = _hitCooldown; }
+	public void ResetHitCooldown() => _hitCooldownTimer = _hitCooldown;
 
 	public override void _PhysicsProcess(double delta)
 	{
@@ -86,11 +103,24 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 	}
 
 
-	protected virtual void CarInputs(double delta) { }
+	protected virtual void CarInputs(double delta)
+	{
+		if (inputProvider != null)
+		{
+			inputProvider.Update(delta);
+			_steerInput = inputProvider.GetSteering();
+			_throttleInput = inputProvider.GetThrottle();
+		}
+		else
+		{
+			_steerInput = 0.0f;
+			_throttleInput = 0.0f;
+		}
+	}
 
 	private void ApplyEngieForces()
 	{
-		float rotationSpeedFactor = Mathf.Clamp(1.0f - Velocity.Length() / 120.0f, 0.0f, 1.0f);
+		float rotationSpeedFactor = Mathf.Clamp(1.0f - Velocity.Length() / _steeringResponsivenessSpeedThreshold, 0.0f, 1.0f);
 		float currentRotationAngle = Mathf.Lerp(_minRotationAngle, _maxRotationAngle, rotationSpeedFactor);
 		_rotateAngle = _steerInput * Mathf.DegToRad(currentRotationAngle);
 
@@ -139,7 +169,7 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 
 	private void ApplyFriction()
 	{
-		if (Velocity.Length() < 2.5f) { Velocity = Vector2.Zero; }
+		if (Velocity.Length() < _stopDriftVelocityThreshold) { Velocity = Vector2.Zero; }
 
 		bool noInput = Mathf.IsZeroApprox(_throttleInput) && Mathf.IsZeroApprox(_steerInput);
 
@@ -147,7 +177,7 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 		if (_externalFriction > 0) { currentFriction += _externalFriction; }
 		Vector2 frictionForce = Velocity * -currentFriction;
 		Vector2 airDragForce = Velocity * Velocity.Length() * -_airDrag;
-		if (Velocity.Length() > 500) { frictionForce *= 3; }
+		if (Velocity.Length() > _overSpeedVelocityThreshold) { frictionForce *= _overSpeedFrictionMultiplier; }
 
 		acceleration += airDragForce + frictionForce;
 	}
@@ -167,9 +197,9 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 			{
 				HandleWallCollision(collision2D, normal, delta);
 			}
-			else if (collider is CarTemplate otherCar && collider != this)
+			else if (collider is IRammable otherRammable && collider != this)
 			{
-				HandleCarRamming(preCollisionVelocity, collision2D, otherCar);
+				HandleCarRamming(preCollisionVelocity, collision2D, otherRammable);
 			}
 		}
 	}
@@ -234,103 +264,67 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 		}
 	}
 
-	protected void HandleCarRamming(Vector2 myPreCollisionVelocity, KinematicCollision2D collision2D, CarTemplate otherCar)
+	protected void HandleCarRamming(Vector2 myPreCollisionVelocity, KinematicCollision2D collision2D, IRammable otherCar)
 	{
-		if (_hitCooldownTimer > 0) { return; }
+		if (IsInHitCooldown || otherCar.IsInHitCooldown) { return; }
 
-		if (otherCar._hitCooldownTimer > 0) { return; }
+		var input = BuildCrashInput(myPreCollisionVelocity, collision2D, otherCar);
+		var result = CollisionDamageCalculator.Calculate(input, _minSpeedToDamage);
 
-		Vector2 relativeVelocity = myPreCollisionVelocity - otherCar.PreCollisionVelocity;
-		float crashSpeed = relativeVelocity.Length();
-		if (crashSpeed < _minSpeedToDamage) { Velocity *= 0.8f; return; }
-
-		Vector2 normal = collision2D.GetNormal();
-		Vector2 dirTowardsOtherCar = -normal;
-
-		float myCarVelocity = myPreCollisionVelocity.Dot(dirTowardsOtherCar);
-		float otherCarVelocity = otherCar.PreCollisionVelocity.Dot(dirTowardsOtherCar);
-
-		float closingSpeed = myCarVelocity - otherCarVelocity;
-
-		float impulseMagnitude = 0f;
-		if (closingSpeed > 0)
+		if (!result.IsValidCollision)
 		{
-			float restitution = 0.2f;
-			impulseMagnitude = closingSpeed * (1.0f + restitution) * 0.5f;
+			Velocity *= 0.8f;
+			return;
 		}
 
-		Vector2 impulseVector = dirTowardsOtherCar * impulseMagnitude;
-
-		float impact = Math.Clamp(crashSpeed / _maxSpeedForward, 0f, 1f);
-		float otherCarKnockback = Mathf.Lerp(otherCar._minKnockbackMultiplier, otherCar._maxKnockbackMultiplier, impact);
-		float myKnockback = Mathf.Lerp(_minKnockbackMultiplier, _maxKnockbackMultiplier, impact);
-
-		Vector2 otherCarImpulse = impulseVector * otherCarKnockback;
-		Vector2 myImpulse = impulseVector * myKnockback;
-
-
-		float myPush = Mathf.Max(0.0f, myPreCollisionVelocity.Dot(dirTowardsOtherCar));
-		float otherCarPush = Mathf.Max(0.0f, otherCar.PreCollisionVelocity.Dot(normal));
-		float totalPush = myPush + otherCarPush;
-
-		if (totalPush <= 1.0f) { return; }
-
-		float myPushShare = myPush / totalPush;
-		float otherCarPushShare = otherCarPush / totalPush;
-
-		Vector2 collisionPoint = collision2D.GetPosition();
-		float baseDamage = Mathf.Clamp(crashSpeed / _maxSpeedForward, 0f, 1f) * _maxCrashDamage;
-		float damageToOtherCar;
-		float selfDamage;
-
-		float otherCarHitMultiplier = otherCar.GetHitZoneMultiplier(collisionPoint);
-
-		float myHitMultiplier = GetHitZoneMultiplier(collisionPoint);
-
-		if (otherCarPushShare <= 0.3f)
+		if (result.OtherCarDamage > 0)
 		{
-			damageToOtherCar = baseDamage * otherCarHitMultiplier;
-			selfDamage = baseDamage * myHitMultiplier * _recoilMultiplier;
-
+			otherCar.ApplyRamImpact(result.OtherCarDamage, result.OtherCarImpulse, this);
 		}
-		else if (myPushShare <= 0.3f)
+		if (result.MyDamage > 0)
 		{
-			selfDamage = baseDamage * myHitMultiplier;
-			damageToOtherCar = baseDamage * _recoilMultiplier * otherCarHitMultiplier;
-
+			ApplyRamImpact(result.MyDamage, -result.MyImpulse, (Node2D)otherCar);
 		}
 		else
 		{
-			selfDamage = baseDamage * otherCarPushShare * myHitMultiplier;
-			damageToOtherCar = baseDamage * myPushShare * otherCarHitMultiplier;
-		}
-		int finalSelfDamage = Mathf.Clamp((int)Math.Floor(selfDamage), 0, _maxCrashDamage);
-		int finalOtherCarDamage = Mathf.Clamp((int)Math.Ceiling(damageToOtherCar), 0, _maxCrashDamage);
-
-
-		if (finalOtherCarDamage > 0)
-		{
-			otherCar.TakeDamage(finalOtherCarDamage, otherCarImpulse, this);
+			Velocity -= result.MyImpulse;
+			PreCollisionVelocity = Vector2.Zero;
+			ResetHitCooldown();
 		}
 
-		if (finalSelfDamage > 0)
-		{
-			TakeDamage(finalSelfDamage, Vector2.Zero, otherCar);
-		}
-
-		Velocity -= myImpulse;
-
-
-		PreCollisionVelocity = Vector2.Zero;
-		otherCar.PreCollisionVelocity = Vector2.Zero;
-
-		OnCarCrashed(otherCar, finalOtherCarDamage, otherCarHitMultiplier);
-
-		ResetHitCooldown();
-		otherCar.ResetHitCooldown();
+		OnCarCrashed(otherCar, result.OtherCarDamage, input.OtherCarHitMultiplier);
 	}
 
-	protected float GetHitZoneMultiplier(Vector2 worldPosition)
+	public virtual void ApplyRamImpact(int damage, Vector2 impactForce, Node2D attacker)
+	{
+		TakeDamage(damage, impactForce, attacker);
+		PreCollisionVelocity = Vector2.Zero;
+		ResetHitCooldown();
+	}
+
+	private CollisionDamageCalculator.CrashInput BuildCrashInput(Vector2 myPreCollisionVelocity, KinematicCollision2D collision2D, IRammable otherCar)
+	{
+		Vector2 collisionPoint = collision2D.GetPosition();
+		Vector2 relativeVelocity = myPreCollisionVelocity - otherCar.PreCollisionVelocity;
+		float crashSpeed = relativeVelocity.Length();
+		float impact = Math.Clamp(crashSpeed / _maxSpeedForward, 0f, 1f);
+
+		return new CollisionDamageCalculator.CrashInput
+		{
+			MyVelocity = myPreCollisionVelocity,
+			OtherCarVelocity = otherCar.PreCollisionVelocity,
+			CollisionNormal = collision2D.GetNormal(),
+			MaxSpeed = _maxSpeedForward,
+			MaxCrashDamage = _maxCrashDamage,
+			RecoilMultiplier = _recoilMultiplier,
+			MyHitZoneMultiplier = GetHitZoneMultiplier(collisionPoint),
+			OtherCarHitMultiplier = otherCar.GetHitZoneMultiplier(collisionPoint),
+			MyKnockBackFactor = Mathf.Lerp(_minKnockbackMultiplier, _maxKnockbackMultiplier, impact),
+			OtherCarKnockbackFactor = Mathf.Lerp(otherCar.MinKnockbackMultiplier, otherCar.MaxKnockbackMultiplier, impact)
+		};
+	}
+
+	public virtual float GetHitZoneMultiplier(Vector2 worldPosition)
 	{
 		Vector2 localPos = ToLocal(worldPosition);
 
@@ -343,26 +337,14 @@ public partial class CarTemplate : CharacterBody2D, IDamageable
 
 	public virtual void TakeDamage(int damage, Vector2 impactForce, Node2D attacker)
 	{
-		if (CurrentHealth <= 0) { return; }
-
-		LastAttacker = attacker;
-		CurrentHealth -= damage;
+		if (attacker != null) { LastAttacker = attacker; }
 		Velocity += impactForce;
-		EmitSignal(SignalName.HealthChanged, CurrentHealth);
-
-		if (CurrentHealth <= 0) { EmitSignal(SignalName.CheckGameOver, this); Die(); }
+		Health.TakeDamage(damage, attacker);
 	}
 
 	protected virtual void OnCarCrashed(IDamageable target, float damageDealt, float hitZoneMultiplier) { }
 
-	public void Heal(int healing)
-	{
-		CurrentHealth = Math.Min(CurrentHealth + healing, MaxHealth);
-		EmitSignal(SignalName.HealthChanged, CurrentHealth);
-	}
+	public void Heal(int healing) { Health.Heal(healing); }
 
-	protected virtual void Die()
-	{
-		QueueFree();
-	}
+	protected virtual void Die() => QueueFree();
 }

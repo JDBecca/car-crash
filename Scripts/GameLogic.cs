@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 
+namespace CarCrash;
+
 public partial class GameLogic : Node
 {
 
@@ -15,6 +17,12 @@ public partial class GameLogic : Node
 	private List<LevelSection> _sections = new();
 	private int _currentSectionIndex = 0;
 	private int _aliveEnemies = 0;
+	private bool _isGameOver;
+
+	public const float ScreenWidth = 256.0f;
+	public const float ScreenHeight = 224.0f;
+	public const float ScreenCenterX = ScreenWidth / 2.0f;
+	public const float ScreenCenterY = ScreenHeight / 2.0f;
 
 	public override void _Ready()
 	{
@@ -32,11 +40,11 @@ public partial class GameLogic : Node
 		_cameraManager.PlayerTriggeredExit += OnPlayerTriggerExit;
 		_cameraManager.CameraReachedPoint += OnCameraReachedPoint;
 
-		foreach (CharacterBody2D node in GetTree().GetNodesInGroup("Players"))
+		if (_player != null)
 		{
-			CarTemplate car = (CarTemplate)node;
-			car.CheckGameOver += GameOverCheck;
-			_gameUIControl.BindPlayer(car);
+			_player.Died += OnPlayerDied;
+			_gameUIControl.BindPlayer(_player);
+			_player.inputProvider = new KeyboardCarInput("Right", "Left", "Forward", "Backward");
 		}
 
 		Callable.From(() => StartSection(_currentSectionIndex)).CallDeferred();
@@ -67,7 +75,8 @@ public partial class GameLogic : Node
 		foreach (Transform2D spawnTransform in section.GetSpawnsTransforms())
 		{
 			EnemyAI enemy = enemyPrefab.Instantiate<EnemyAI>();
-			enemy.CheckGameOver += OnEnemyDied;
+			enemy.inputProvider = new AiCarInput(enemy);
+			enemy.Died += OnEnemyDied;
 
 			if (enemy.SceneFilePath == "res://Scenes/Boss.tscn")
 			{
@@ -98,14 +107,7 @@ public partial class GameLogic : Node
 	{
 		if (caller.LastAttacker != null && caller.LastAttacker.IsInGroup("Players"))
 		{
-			if (caller.IsInGroup("Boss"))
-			{
-				ScoreManager.Instance.AddScore(3000);
-			}
-			else
-			{
-				ScoreManager.Instance.AddScore(1000);
-			}
+			ScoreManager.ApplyPoints.SetEliminationScore(caller);
 		}
 
 		_aliveEnemies--;
@@ -117,9 +119,10 @@ public partial class GameLogic : Node
 
 	private void OnSectionCleared()
 	{
+		if (_isGameOver) { return; }
 		if (_currentSectionIndex >= _sections.Count - 1)
 		{
-			HandleGameOver(hasPlayerWon: true, 0);
+			_ = HandleGameOver(hasPlayerWon: true, 0);
 			return;
 		}
 
@@ -138,10 +141,10 @@ public partial class GameLogic : Node
 
 		Vector2 offset = dir switch
 		{
-			CameraManager.SectionDirection.Right => new Vector2(256, 0),
-			CameraManager.SectionDirection.Left => new Vector2(-256, 0),
-			CameraManager.SectionDirection.Up => new Vector2(0, -224),
-			CameraManager.SectionDirection.Down => new Vector2(0, 224),
+			CameraManager.SectionDirection.Right => new Vector2(ScreenWidth, 0),
+			CameraManager.SectionDirection.Left => new Vector2(-ScreenWidth, 0),
+			CameraManager.SectionDirection.Up => new Vector2(0, -ScreenHeight),
+			CameraManager.SectionDirection.Down => new Vector2(0, ScreenHeight),
 			_ => Vector2.Zero
 		};
 
@@ -152,7 +155,7 @@ public partial class GameLogic : Node
 
 	private void OnCameraReachedPoint()
 	{
-		ScoreManager.Instance.AddScore(5000);
+		ScoreManager.ApplyPoints.SetSectionScore();
 		_currentSectionIndex++;
 		foreach (Node2D node in GetTree().GetNodesInGroup("Pickups"))
 		{
@@ -165,10 +168,9 @@ public partial class GameLogic : Node
 	{
 		foreach (Node player in GetTree().GetNodesInGroup("Players"))
 		{
-			if (player is CharacterBody2D car)
+			if (player is PlayerCar car)
 			{
-				car.GlobalPosition += pushOffset;
-				car.Velocity = Vector2.Zero;
+				car.ResetForNewSection(pushOffset);
 			}
 		}
 	}
@@ -184,7 +186,7 @@ public partial class GameLogic : Node
 		}
 	}
 
-	protected void GameOverCheck(CarTemplate caller)
+	protected void OnPlayerDied(CarTemplate caller)
 	{
 
 		if (caller.IsInGroup("Players") && GetTree().GetNodeCountInGroup("Players") >= 1 && GetTree().GetNodeCountInGroup("Enemies") <= 0)
@@ -204,7 +206,9 @@ public partial class GameLogic : Node
 
 	protected async Task HandleGameOver(bool hasPlayerWon, int winnerPlayerID)
 	{
-		if (hasPlayerWon) { ScoreManager.Instance.AddScore(10000); }
+		if (_isGameOver) { return; }
+		_isGameOver = true;
+		if (hasPlayerWon) { ScoreManager.ApplyPoints.SetWinScore(); }
 
 
 		await Wait();
@@ -218,8 +222,7 @@ public partial class GameLogic : Node
 
 			var gameOverScene = GD.Load<PackedScene>("res://Scenes/GameOver.tscn");
 			GameOverUI gameOverInstance = gameOverScene.Instantiate<GameOverUI>();
-			gameOverInstance.GameOverWin = hasPlayerWon;
-			gameOverInstance.WinnerPlayerID = winnerPlayerID;
+			gameOverInstance.Initialize(hasPlayerWon, winnerPlayerID);
 
 			GetTree().Root.AddChild(gameOverInstance);
 			GetTree().CurrentScene = gameOverInstance;

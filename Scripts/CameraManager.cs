@@ -1,5 +1,7 @@
 using Godot;
 
+namespace CarCrash;
+
 public partial class CameraManager : Node2D
 {
 	public enum SectionDirection

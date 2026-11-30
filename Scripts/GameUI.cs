@@ -1,6 +1,8 @@
 using Godot;
 using System;
 
+namespace CarCrash;
+
 public partial class GameUI : Control
 {
 	[Export] private GoArrow _goArrow;
@@ -22,14 +24,8 @@ public partial class GameUI : Control
 		UpdateScoreDisplay(ScoreManager.Instance.Score);
 	}
 
-	public void GoArrowHide()
-	{
-		_goArrow.HideArrow();
-	}
-	public void GoArrowShow(CameraManager.SectionDirection exitDir)
-	{
-		_goArrow.ShowArrow(exitDir);
-	}
+	public void GoArrowHide() => _goArrow.HideArrow();
+	public void GoArrowShow(CameraManager.SectionDirection exitDir) => _goArrow.ShowArrow(exitDir);
 
 	public void ShowEndLabel(bool hasPlayerWon)
 	{
@@ -48,31 +44,31 @@ public partial class GameUI : Control
 
 	public void BindPlayer(CarTemplate player)
 	{
-		player.HealthChanged += (current) =>
+		player.Health.HealthChanged += (current) =>
 		{
 			_hpLabelP1.Text = $"HP {Math.Max(0, current)}";
 		};
-		_hpLabelP1.Text = $"HP {Math.Max(0, player.CurrentHealth)}";
+		_hpLabelP1.Text = $"HP {Math.Max(0, player.Health.CurrentHealth)}";
 	}
 
 	public void BindBoss(CarTemplate boss)
 	{
-		boss.HealthChanged += (current) =>
+		boss.Health.HealthChanged += (current) =>
 		{
 			_bossHpLabel.Text = $"BOSS HP {Math.Max(0, current)}";
 		};
-		_bossHpLabel.Text = $"BOSS HP {Math.Max(0, boss.CurrentHealth)}";
+		_bossHpLabel.Text = $"BOSS HP {Math.Max(0, boss.MaxHealth)}";
 		if (!_bossHpLabel.Visible) { _bossHpLabel.Visible = true; }
 	}
 
-	private void UpdateScoreDisplay(int newScore)
-	{
-		_scoreLabel.Text = newScore.ToString();
-	}
+	private void UpdateScoreDisplay(int newScore) => _scoreLabel.Text = newScore.ToString();
 
 	public override void _ExitTree()
 	{
-		if (ScoreManager.Instance != null) { ScoreManager.Instance.ScoreChanged -= UpdateScoreDisplay; }
+		if (ScoreManager.Instance != null)
+		{
+			ScoreManager.Instance.ScoreChanged -= UpdateScoreDisplay;
+		}
 	}
 
 }

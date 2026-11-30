@@ -1,6 +1,8 @@
 using Godot;
 using System.Collections.Generic;
 
+namespace CarCrash;
+
 [GlobalClass]
 public partial class LevelSection : Node2D
 {

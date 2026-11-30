@@ -4,16 +4,19 @@ using Godot;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
-public static class MySqlManager
-{
-    private const string _connectionInfo = "Server=localhost;Port=3606;Database=game_db;UserID=root;Password=root;";
+namespace CarCrash;
 
-    public static async Task<bool> UserValidationAsync(string username, string passwordHash, DateTime currentdate)
+public sealed class MySqlManager : IUserRepository, IScoreRepository
+{
+    private readonly MySqlDataSource _database;
+    public MySqlManager(MySqlDataSource database) => _database = database;
+
+
+    public async Task<AuthResult> UserValidationAsync(string username, string passwordHash, DateTime currentdate)
     {
         try
         {
-            await using var connection = new MySqlDataSource(_connectionInfo).CreateConnection();
-            await connection.OpenAsync();
+            await using var connection = await _database.OpenConnectionAsync();
 
             const string update = "UPDATE users SET last_login = @currentdate where username = @username AND password_hash = @password;";
 
@@ -23,23 +26,21 @@ public static class MySqlManager
             updateCommand.Parameters.AddWithValue("@currentdate", currentdate);
 
             int rowsAffected = await updateCommand.ExecuteNonQueryAsync();
-            bool result = rowsAffected > 0;
 
-            return result;
+            return rowsAffected > 0 ? AuthResult.Ok : AuthResult.InvalidCredentials;
         }
         catch (Exception ex)
         {
             GD.PrintErr($"Error DB: {ex.Message}");
-            return false;
+            return AuthResult.DatabaseError;
         }
     }
 
-    public static async Task<bool> UserRegisterAsync(string username, string passwordHash, DateTime currentdate)
+    public async Task<AuthResult> UserRegisterAsync(string username, string passwordHash, DateTime currentdate)
     {
         try
         {
-            await using var connection = new MySqlDataSource(_connectionInfo).CreateConnection();
-            await connection.OpenAsync();
+            await using var connection = await _database.OpenConnectionAsync();
 
             const string insert = "INSERT INTO users (username, password_hash, creation_date, last_login) VALUES (@username, @password, @currentdate, @currentdate);";
 
@@ -49,28 +50,20 @@ public static class MySqlManager
             insertCommand.Parameters.AddWithValue("@currentdate", currentdate);
 
             int rowsAffected = await insertCommand.ExecuteNonQueryAsync();
-            return rowsAffected > 0;
+            return rowsAffected > 0 ? AuthResult.Ok : AuthResult.DatabaseError;
         }
         catch (Exception ex)
         {
             GD.PrintErr($"Error DB: {ex.Message}");
-            return false;
+            return AuthResult.DatabaseError;
         }
     }
 
-    public enum UsernameLookup
-    {
-        Error,
-        NotFound,
-        Found
-    }
-
-    public static async Task<UsernameLookup> LookupUsername(string username)
+    public async Task<UsernameLookup> LookupUsernameAsync(string username)
     {
         try
         {
-            await using var connection = new MySqlDataSource(_connectionInfo).CreateConnection();
-            await connection.OpenAsync();
+            await using var connection = await _database.OpenConnectionAsync();
 
             const string query = "SELECT COUNT(1) FROM users WHERE username = @username LIMIT 1; ";
 
@@ -89,12 +82,11 @@ public static class MySqlManager
         }
     }
 
-    public static async Task<int?> GetUserId(string username, string passwordHash)
+    public async Task<int?> GetUserIdAsync(string username, string passwordHash)
     {
         try
         {
-            await using var connection = new MySqlDataSource(_connectionInfo).CreateConnection();
-            await connection.OpenAsync();
+            await using var connection = await _database.OpenConnectionAsync();
 
             const string query = "SELECT id FROM users WHERE username = @username AND password_hash = @password;";
 
@@ -116,12 +108,11 @@ public static class MySqlManager
         }
     }
 
-    public static async Task<bool> SaveScore(int userId, int score, DateTime currentDate)
+    public async Task<bool> SaveScoreAsync(int userId, int score, DateTime currentDate)
     {
         try
         {
-            await using var connection = new MySqlDataSource(_connectionInfo).CreateConnection();
-            await connection.OpenAsync();
+            await using var connection = await _database.OpenConnectionAsync();
 
             const string query = "SELECT COUNT(1) FROM scoreboard WHERE user_id = @id;";
 
@@ -143,7 +134,7 @@ public static class MySqlManager
 
                 if (score > highScore)
                 {
-                    const string update = "UPDATE scoreboard SET last_score = @score, last_score_date = @date high_score = @score, high_score_date = @date where user_id = @id;";
+                    const string update = "UPDATE scoreboard SET last_score = @score, last_score_date = @date, high_score = @score, high_score_date = @date where user_id = @id;";
                     await using var updateCommand = new MySqlCommand(update, connection);
                     updateCommand.Parameters.AddWithValue("@score", score);
                     updateCommand.Parameters.AddWithValue("@date", currentDate);
@@ -156,7 +147,7 @@ public static class MySqlManager
                 {
                     const string update = "UPDATE scoreboard SET last_score = @score, last_score_date = @date where user_id = @id;";
                     await using var updateCommand = new MySqlCommand(update, connection);
-                    updateCommand.Parameters.AddWithValue("@score", ScoreManager.Instance.Score);
+                    updateCommand.Parameters.AddWithValue("@score", score);
                     updateCommand.Parameters.AddWithValue("@date", currentDate);
                     updateCommand.Parameters.AddWithValue("@id", userId);
 
@@ -169,7 +160,7 @@ public static class MySqlManager
                 const string insert = "INSERT INTO scoreboard (user_id, last_score, last_score_date, high_score, high_score_date) VALUES (@id, @score, @date, @score, @date);";
                 await using var insertCommand = new MySqlCommand(insert, connection);
                 insertCommand.Parameters.AddWithValue("@id", userId);
-                insertCommand.Parameters.AddWithValue("@score", ScoreManager.Instance.Score);
+                insertCommand.Parameters.AddWithValue("@score", score);
                 insertCommand.Parameters.AddWithValue("@date", currentDate);
                 int rowsAffected = await insertCommand.ExecuteNonQueryAsync();
                 return rowsAffected > 0;
@@ -183,15 +174,12 @@ public static class MySqlManager
         }
     }
 
-    public record ScoreboardEntry(string Username, int LastScore, int HighScore);
-
-    public static async Task<List<ScoreboardEntry>> GetScoreboard(int maxRows)
+    public async Task<List<ScoreboardEntry>> GetScoreboardAsync(int maxRows)
     {
         var scoreboard = new List<ScoreboardEntry>();
         try
         {
-            await using var connection = new MySqlDataSource(_connectionInfo).CreateConnection();
-            await connection.OpenAsync();
+            await using var connection = await _database.OpenConnectionAsync();
 
             const string query = "SELECT users.username, scoreboard.last_score, scoreboard.high_score FROM scoreboard INNER JOIN users ON scoreboard.user_id = users.id ORDER BY scoreboard.high_score DESC LIMIT @limit;";
 

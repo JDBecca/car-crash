@@ -1,4 +1,8 @@
+using Godot;
+
+namespace CarCrash;
+
 public interface IPickup
 {
-    void ApplyEffect(CarTemplate car);
+    void ApplyEffect(Node2D target);
 }
