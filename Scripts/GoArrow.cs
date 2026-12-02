@@ -6,21 +6,24 @@ public partial class GoArrow : Control
 {
 
 	private Tween _blinkTween;
-	private Sprite2D _currentSprite;
+	private AnimatedSprite2D _currentSprite;
 	private const float LateralArrowMargin = 136.0f;
+	private const int _arrowSpriteMargin = 2;
 	private const float TopArrowMargin = 24.0f;
 
 	public override void _Ready()
 	{
 		Visible = false;
-		_currentSprite = GetNode<Sprite2D>("GoArrowSprite");
+		_currentSprite = GetNode<AnimatedSprite2D>("GoArrowSprite");
 	}
 
 	public void ShowArrow(CameraManager.SectionDirection dir)
 	{
-		int arrowWidth = _currentSprite.Texture.GetWidth();
-		int arrowHeight = _currentSprite.Texture.GetHeight();
+		var texture = _currentSprite.SpriteFrames.GetFrameTexture(_currentSprite.Animation, _currentSprite.Frame); 
+		int arrowWidth = texture.GetWidth() + _arrowSpriteMargin;
+		int arrowHeight = texture.GetHeight();
 		Visible = true;
+		_currentSprite.Play();
 
 		switch (dir)
 		{
@@ -55,7 +58,7 @@ public partial class GoArrow : Control
 	{
 		_blinkTween?.Kill();
 		_blinkTween = CreateTween().SetLoops();
-		_blinkTween.TweenProperty(this, "modulate:a", 0.1f, 0.25f);
-		_blinkTween.TweenProperty(this, "modulate:a", 1.0f, 0.25f);
+		_blinkTween.TweenProperty(this, "modulate:a", 0.1f, 0.50f);
+		_blinkTween.TweenProperty(this, "modulate:a", 1.0f, 0.50f);
 	}
 }
